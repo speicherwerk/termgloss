@@ -29,14 +29,31 @@ struct Args {
     /// the glossary.
     #[arg(short, long = "error-on-dup", action, default_value = "false")]
     error_on_duplicate_term: bool,
+
+    /// If a term contains a comma, also split it at the (first) comma and put the term
+    /// in reverse order without the comma into the glossary with a link to the original entry.
+    #[arg(long, action, default_value = "false")]
+    split_at_commas: bool,
+
+    /// Alternative text for "Cf." when `split-at-commas` is on
+    #[arg(long, default_value = "Cf.")]
+    confer: String,
 }
 
 fn main() -> ExitCode {
     let args = Args::parse();
 
     let mut terms = HashMap::new();
+    let mut label_counter = 0;
     for path in &args.inputs {
-        if let Err(e) = parse_input_file(path, &mut terms, args.error_on_duplicate_term) {
+        if let Err(e) = parse_input_file(
+            path,
+            &mut terms,
+            args.error_on_duplicate_term,
+            args.split_at_commas,
+            &mut label_counter,
+            &args.confer,
+        ) {
             eprintln!("{e}");
             return ExitCode::FAILURE;
         }
@@ -88,10 +105,14 @@ fn parse_input_file(
     path: &PathBuf,
     terms: &mut HashMap<String, Vec<String>>,
     error_on_duplicate_term: bool,
+    split_at_commas: bool,
+    label_counter: &mut usize,
+    confer: &str,
 ) -> Result<(), String> {
     let file = File::open(path).map_err(|e| format!("Error opening `{path:?}`: {e}"))?;
     let buf_read = BufReader::new(file);
     let mut lines = buf_read.lines().peekable();
+    let mut label = String::new();
 
     while let Some(line) = lines.next() {
         let line = line.map_err(|e| format!("error reading `{path:?}`: {e}"))?;
@@ -101,6 +122,10 @@ fn parse_input_file(
             else {
                 continue;
             };
+            if split_at_commas && term.contains(',') {
+                label = format!("tg{label_counter}");
+                *label_counter += 1;
+            }
             let mut def_lines = vec![def_first_line.to_owned()];
             // When seeing an empty line, it belongs to the term, iff the next non-empty line is
             // indented.
@@ -135,7 +160,17 @@ fn parse_input_file(
                     );
                 }
             }
-            terms.insert(term.to_owned(), def_lines);
+            if term.contains(',') && split_at_commas {
+                terms.insert(format!("{term}<{label}>"), def_lines);
+            } else {
+                terms.insert(term.to_owned(), def_lines);
+            }
+            if split_at_commas && let Some((pre_comma, post_comma)) = term.split_once(',') {
+                terms.insert(
+                    format!("{} {pre_comma}", post_comma.trim_start()),
+                    vec![format!(" {confer} #link(<{label}>, [_{term}_])")],
+                );
+            }
         }
     }
     Ok(())
