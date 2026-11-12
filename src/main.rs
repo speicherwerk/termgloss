@@ -23,6 +23,9 @@ struct Args {
     /// NOTE: This file will get created or truncated (all previous contents deleted)!
     #[arg(short, long)]
     output: PathBuf,
+
+    #[arg(short, long = "error-on-dup", action, default_value = "false")]
+    error_on_duplicate_term: bool,
 }
 
 fn main() -> ExitCode {
@@ -30,13 +33,13 @@ fn main() -> ExitCode {
 
     let mut terms = HashMap::new();
     for path in &args.inputs {
-        if let Err(e) = parse_input_file(path, &mut terms) {
+        if let Err(e) = parse_input_file(path, &mut terms, args.error_on_duplicate_term) {
             eprintln!("{e}");
             return ExitCode::FAILURE;
         }
     }
 
-    let writer: Box<dyn Write> = if args.output == PathBuf::from("-") {
+    let writer: Box<dyn Write> = if args.output == *"-" {
         Box::new(std::io::stdout())
     } else {
         let dst_file = match OpenOptions::new()
@@ -81,6 +84,7 @@ fn main() -> ExitCode {
 fn parse_input_file(
     path: &PathBuf,
     terms: &mut HashMap<String, Vec<String>>,
+    error_on_duplicate_term: bool,
 ) -> Result<(), String> {
     let file = File::open(path).map_err(|e| format!("Error opening `{path:?}`: {e}"))?;
     let buf_read = BufReader::new(file);
@@ -113,6 +117,19 @@ fn parse_input_file(
                     continue;
                 } else {
                     break;
+                }
+            }
+            if terms.contains_key(term) {
+                let error = format!(
+                    "Duplicate term `{term}` found.\n\tFirst definition: {first_def:?}\n\tSecond definition in file {path:?}: {def_lines:?}",
+                    first_def = terms.get(term)
+                );
+                if error_on_duplicate_term {
+                    return Err(format!("ERROR: {error}"));
+                } else {
+                    eprintln!(
+                        "Warning: {error}\nThe first definition will not be included in the glossary."
+                    );
                 }
             }
             terms.insert(term.to_owned(), def_lines);
