@@ -24,6 +24,9 @@ struct Args {
     #[arg(short, long)]
     output: PathBuf,
 
+    /// Exit with an error before writing anything if a duplicate term was found.
+    /// Default: Shows a warning but continues, putting only the last definition of every term in
+    /// the glossary.
     #[arg(short, long = "error-on-dup", action, default_value = "false")]
     error_on_duplicate_term: bool,
 }
