@@ -2,7 +2,7 @@ use assert_cmd::cargo::*;
 use predicates::prelude::*;
 
 #[test]
-fn file_doesnt_exist() -> Result<(), Box<dyn std::error::Error>> {
+fn scenario1() -> Result<(), Box<dyn std::error::Error>> {
     let mut cmd = cargo_bin_cmd!("termgloss");
 
     cmd.arg("tests/input.typ").arg("-o").arg("-");
