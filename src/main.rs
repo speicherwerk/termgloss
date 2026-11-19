@@ -9,6 +9,14 @@ use clap::Parser;
 use itertools::Itertools;
 use std::path::PathBuf;
 
+struct ParseContext {
+    pub terms: HashMap<String, Vec<String>>,
+    pub error_on_duplicate_term: bool,
+    pub split_at_commas: bool,
+    label_counter: usize,
+    pub confer: String,
+}
+
 #[derive(Parser, Debug)]
 #[command(
     version,
@@ -43,17 +51,13 @@ struct Args {
 fn main() -> ExitCode {
     let args = Args::parse();
 
-    let mut terms = HashMap::new();
-    let mut label_counter = 0;
+    let mut parse_context = ParseContext::new(
+        args.error_on_duplicate_term,
+        args.split_at_commas,
+        args.confer,
+    );
     for path in &args.inputs {
-        if let Err(e) = parse_input_file(
-            path,
-            &mut terms,
-            args.error_on_duplicate_term,
-            args.split_at_commas,
-            &mut label_counter,
-            &args.confer,
-        ) {
+        if let Err(e) = parse_input_file(path, &mut parse_context) {
             eprintln!("{e}");
             return ExitCode::FAILURE;
         }
@@ -85,7 +89,7 @@ fn main() -> ExitCode {
     )
     .unwrap_or_else(|_| panic!("error writing to `{:?}`", args.output));
 
-    for (term, def_lines) in terms.iter().sorted() {
+    for (term, def_lines) in parse_context.terms.iter().sorted() {
         write!(buf_writer, "/ {term}:").unwrap_or_else(|_| {
             panic!(
                 "error writing to `{:?}`, might have partially written",
@@ -101,14 +105,7 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn parse_input_file(
-    path: &PathBuf,
-    terms: &mut HashMap<String, Vec<String>>,
-    error_on_duplicate_term: bool,
-    split_at_commas: bool,
-    label_counter: &mut usize,
-    confer: &str,
-) -> Result<(), String> {
+fn parse_input_file(path: &PathBuf, parse_ctx: &mut ParseContext) -> Result<(), String> {
     let file = File::open(path).map_err(|e| format!("Error opening `{path:?}`: {e}"))?;
     let buf_read = BufReader::new(file);
     let mut lines = buf_read.lines().peekable();
@@ -122,9 +119,8 @@ fn parse_input_file(
             else {
                 continue;
             };
-            if split_at_commas && term.contains(',') {
-                label = format!("tg{label_counter}");
-                *label_counter += 1;
+            if parse_ctx.split_at_commas && term.contains(',') {
+                label = format!("tg{}", parse_ctx.next_label_id());
             }
             let mut def_lines = vec![def_first_line.to_owned()];
             // When seeing an empty line, it belongs to the term, iff the next non-empty line is
@@ -147,12 +143,12 @@ fn parse_input_file(
                     break;
                 }
             }
-            if terms.contains_key(term) {
+            if parse_ctx.terms.contains_key(term) {
                 let error = format!(
                     "Duplicate term `{term}` found.\n\tFirst definition: {first_def:?}\n\tSecond definition in file {path:?}: {def_lines:?}",
-                    first_def = terms.get(term)
+                    first_def = parse_ctx.terms.get(term)
                 );
-                if error_on_duplicate_term {
+                if parse_ctx.error_on_duplicate_term {
                     return Err(format!("ERROR: {error}"));
                 } else {
                     eprintln!(
@@ -160,18 +156,42 @@ fn parse_input_file(
                     );
                 }
             }
-            if term.contains(',') && split_at_commas {
-                terms.insert(format!("{term}<{label}>"), def_lines);
+            if term.contains(',') && parse_ctx.split_at_commas {
+                parse_ctx
+                    .terms
+                    .insert(format!("{term}<{label}>"), def_lines);
             } else {
-                terms.insert(term.to_owned(), def_lines);
+                parse_ctx.terms.insert(term.to_owned(), def_lines);
             }
-            if split_at_commas && let Some((pre_comma, post_comma)) = term.split_once(',') {
-                terms.insert(
+            if parse_ctx.split_at_commas
+                && let Some((pre_comma, post_comma)) = term.split_once(',')
+            {
+                parse_ctx.terms.insert(
                     format!("{} {pre_comma}", post_comma.trim_start()),
-                    vec![format!(" {confer} #link(<{label}>, [_{term}_])")],
+                    vec![format!(
+                        " {confer} #link(<{label}>, [_{term}_])",
+                        confer = parse_ctx.confer
+                    )],
                 );
             }
         }
     }
     Ok(())
+}
+
+impl ParseContext {
+    pub fn new(error_on_duplicate_term: bool, split_at_commas: bool, confer: String) -> Self {
+        Self {
+            terms: HashMap::new(),
+            error_on_duplicate_term,
+            split_at_commas,
+            label_counter: 0,
+            confer,
+        }
+    }
+
+    pub fn next_label_id(&mut self) -> usize {
+        self.label_counter += 1;
+        self.label_counter - 1
+    }
 }
