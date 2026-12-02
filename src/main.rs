@@ -9,12 +9,12 @@ use clap::Parser;
 use itertools::Itertools;
 use std::path::PathBuf;
 
-struct ParseContext {
+struct ParseContext<'a> {
     pub terms: HashMap<String, Vec<String>>,
     pub error_on_duplicate_term: bool,
     pub split_at_commas: bool,
     label_counter: usize,
-    pub confer: String,
+    pub confer: &'a str,
 }
 
 #[derive(Parser, Debug)]
@@ -49,17 +49,20 @@ struct Args {
 }
 
 fn main() -> ExitCode {
-    println!("Copyright (c) 2026 speicherwerk.");
-    println!("This program comes with ABSOLUTELY NO WARRANTY.");
-    println!(
-        "This is free software, and you are welcome to redisctribute it under certain conditions."
-    );
     let args = Args::parse();
+
+    if !args.is_output_stdout() {
+        println!("Copyright (c) 2026 speicherwerk.");
+        println!("This program comes with ABSOLUTELY NO WARRANTY.");
+        println!(
+            "This is free software, and you are welcome to redisctribute it under certain conditions."
+        );
+    }
 
     let mut parse_context = ParseContext::new(
         args.error_on_duplicate_term,
         args.split_at_commas,
-        args.confer,
+        &args.confer,
     );
     for path in &args.inputs {
         if let Err(e) = parse_input_file(path, &mut parse_context) {
@@ -68,7 +71,7 @@ fn main() -> ExitCode {
         }
     }
 
-    let writer: Box<dyn Write> = if args.output == *"-" {
+    let writer: Box<dyn Write> = if args.is_output_stdout() {
         Box::new(std::io::stdout())
     } else {
         let dst_file = match OpenOptions::new()
@@ -185,8 +188,8 @@ fn parse_input_file(path: &PathBuf, parse_ctx: &mut ParseContext) -> Result<(), 
     Ok(())
 }
 
-impl ParseContext {
-    pub fn new(error_on_duplicate_term: bool, split_at_commas: bool, confer: String) -> Self {
+impl<'a> ParseContext<'a> {
+    pub fn new(error_on_duplicate_term: bool, split_at_commas: bool, confer: &'a str) -> Self {
         Self {
             terms: HashMap::new(),
             error_on_duplicate_term,
@@ -199,5 +202,11 @@ impl ParseContext {
     pub fn next_label_id(&mut self) -> usize {
         self.label_counter += 1;
         self.label_counter - 1
+    }
+}
+
+impl Args {
+    pub fn is_output_stdout(&self) -> bool {
+        self.output == *"-"
     }
 }
