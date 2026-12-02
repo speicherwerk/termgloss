@@ -27,7 +27,7 @@ struct Args {
     #[arg(required = true, num_args = 1..)]
     inputs: Vec<PathBuf>,
 
-    /// Where to write the glossary to.
+    /// Where to write the glossary to. - to print to stdout.
     /// NOTE: This file will get created or truncated (all previous contents deleted)!
     #[arg(short, long)]
     output: PathBuf,
