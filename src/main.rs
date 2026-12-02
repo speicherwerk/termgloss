@@ -49,6 +49,11 @@ struct Args {
 }
 
 fn main() -> ExitCode {
+    println!("Copyright (c) 2026 speicherwerk.");
+    println!("This program comes with ABSOLUTELY NO WARRANTY.");
+    println!(
+        "This is free software, and you are welcome to redisctribute it under certain conditions."
+    );
     let args = Args::parse();
 
     let mut parse_context = ParseContext::new(
